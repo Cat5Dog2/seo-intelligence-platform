@@ -88,12 +88,35 @@ RUNTIME_ACCEPTED=(
   "postgres:16-alpine	CVE-2026-78669	usr/local/bin/gosu	stdlib"
   "postgres:16-alpine	CVE-2026-97031	usr/local/bin/gosu	stdlib"
   "postgres:16-alpine	CVE-2026-111943	usr/local/bin/gosu	stdlib"
+  "postgres:16-alpine	CVE-2026-97044	usr/local/bin/gosu	stdlib"
+  "postgres:16-alpine	CVE-2026-97048	usr/local/bin/gosu	stdlib"
+  "postgres:16-alpine	CVE-2026-97049	usr/local/bin/gosu	stdlib"
+  "postgres:16-alpine	CVE-2026-97053	usr/local/bin/gosu	stdlib"
 
-  # Redis 7.4 uses TCP (and optional TLS), never DTLS or QUIC. This DTLS-only OpenSSL finding is
-  # unreachable; see the evidence and re-review conditions in runbook section 7.3.
-  # Keep the Alpine target and package exact so this does not excuse another image or library.
-  "redis:7-alpine	CVE-2026-84782	/scan/image.tar (alpine 3.21.8)	libcrypto3"
-  "redis:7-alpine	CVE-2026-84782	/scan/image.tar (alpine 3.21.8)	libssl3"
+  # BusyBox findings. Alpine has fixed packages, but upstream has not rebuilt either image with them.
+  # Accepted only because nothing in these containers reaches the code: no wget call, no httpd applet,
+  # and no recovered expansion error in the redis entrypoint, the one ash script that runs. See the
+  # evidence and re-review conditions in runbook section 7.3.
+  "postgres:16-alpine	CVE-2026-124747	/scan/image.tar (alpine 3.25.1)	busybox"
+  "postgres:16-alpine	CVE-2026-124747	/scan/image.tar (alpine 3.25.1)	busybox-binsh"
+  "postgres:16-alpine	CVE-2026-124747	/scan/image.tar (alpine 3.25.1)	ssl_client"
+  "redis:7-alpine	CVE-2026-124747	/scan/image.tar (alpine 3.22.8)	busybox"
+  "redis:7-alpine	CVE-2026-124747	/scan/image.tar (alpine 3.22.8)	busybox-binsh"
+  "redis:7-alpine	CVE-2026-124747	/scan/image.tar (alpine 3.22.8)	ssl_client"
+  "redis:7-alpine	CVE-2026-140044	/scan/image.tar (alpine 3.22.8)	busybox"
+  "redis:7-alpine	CVE-2026-140044	/scan/image.tar (alpine 3.22.8)	busybox-binsh"
+  "redis:7-alpine	CVE-2026-140044	/scan/image.tar (alpine 3.22.8)	ssl_client"
+  "redis:7-alpine	CVE-2026-38754	/scan/image.tar (alpine 3.22.8)	busybox"
+  "redis:7-alpine	CVE-2026-38754	/scan/image.tar (alpine 3.22.8)	busybox-binsh"
+  "redis:7-alpine	CVE-2026-38754	/scan/image.tar (alpine 3.22.8)	ssl_client"
+
+  # Redis 7.4 uses TCP (and optional TLS), never QUIC, so these QUIC-only OpenSSL findings are
+  # unreachable. Keep the Alpine target and package exact so this does not excuse another image or
+  # library.
+  "redis:7-alpine	CVE-2026-107494	/scan/image.tar (alpine 3.22.8)	libcrypto3"
+  "redis:7-alpine	CVE-2026-107494	/scan/image.tar (alpine 3.22.8)	libssl3"
+  "redis:7-alpine	CVE-2026-124709	/scan/image.tar (alpine 3.22.8)	libcrypto3"
+  "redis:7-alpine	CVE-2026-124709	/scan/image.tar (alpine 3.22.8)	libssl3"
 )
 
 # Digests the acceptances above were judged against, read from the lock file that compose.yaml and
