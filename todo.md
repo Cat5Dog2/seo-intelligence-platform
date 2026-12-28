@@ -2182,6 +2182,15 @@ CI失敗の是正:
 - [x] `bash scripts/verify-runtime-scan.sh` で、未受容の検出・4フィールド不一致・stale受容が引き続き失敗することを確認した（exit 0）。
 - [ ] main の nightly が緑になる。
 
+2026-12-28追加対応:
+
+- [x] 2026-11-06以降のnightlyの `container-scan` 失敗を、固定digestの実スキャン結果（未受容のHIGH: PostgreSQL 48件、Redis 6件）で確認した。アプリ4イメージの `app` ゲートは対象外で、失敗していない。
+- [x] Runbook 7.3の更新手順で、`postgres:16-alpine`（16.16 / Alpine 3.25.1）と `redis:7-alpine`（7.4.12 / Alpine 3.22.8）の新しいdigestを採用した。サポートが終了したAlpine 3.21系の `redis:7-alpine3.21` は、検出が少なく見えるだけなので採用しない。
+- [x] 上流イメージに修正版が未反映の検出は、到達しないことをCVEごとに確認して受容した（`gosu` は1.20へ変わったため全30件を再照合、BusyBox 12件、OpenSSLのQUIC 4件）。Redisの `CVE-2026-84782` の受容2件は削除した。
+- [x] `bash scripts/scan-container-images.sh runtime` がexit 0になる（PostgreSQL 33件、Redis 13件を受容し、未受容のHIGH/CRITICALは0件）。旧イメージで作ったVolumeを新イメージで開けることも確認した。
+- [ ] main の nightly が緑になる。
+- [ ] 本番反映後に `ix_keywords_normalized_text_trgm` と `ix_content_search_results_title_description_fts` を `REINDEX INDEX CONCURRENTLY` で再構築する（理由と手順はRunbook 7.3）。
+
 ### ISSUE-SEC-003 Trivyスキャナの隔離とリソース制限を強化する
 
 参照ドキュメント: `docs/operations_runbook.md` 7.3節, `scripts/scan-container-images.sh`

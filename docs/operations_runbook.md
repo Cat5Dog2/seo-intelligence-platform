@@ -25,6 +25,7 @@ _SEO Intelligence Platform / SEOインテリジェンス基盤_
 | 1.7 | 2026-10-02 | ISSUE-SEC-008: CI/VPSでOS更新層を毎回実行するビルド引数、既存OSパッケージ全体の更新方針、インデックス取得失敗時の中断を7.3に記録。 | Codex |
 | 1.8 | 2026-10-10 | nightlyの `container-scan` 失敗に対応。`gosu` のGo stdlib新規HIGH 3件を受容し、影響シンボルが `gosu` にリンクされていない根拠を7.3に記録。MEDIUMへ再評価されたRedisの `CVE-2026-75804` の受容を削除。 | Claude |
 | 1.9 | 2026-10-28 | nightlyで検出した `CVE-2026-111943` を `gosu` のバイナリと照合し、影響する証明書検証関数がリンクされていない根拠を7.3に記録して個別受容。 | Codex |
+| 1.10 | 2026-12-28 | nightlyの `container-scan` 失敗に対応。PostgreSQL 16.16 / Redis 7.4.12の新しいdigestを採用し、`gosu` 1.20の全件再照合と、上流イメージに修正版が未反映のBusyBox・OpenSSL（QUIC）のCVEの受容根拠を7.3に記録。 | Claude |
 
 ## 1. 目的
 
@@ -209,10 +210,41 @@ bash scripts/scan-container-images.sh runtime
 
 | 対象 | 受容コンポーネント | 件数 | 判断 | 記録日 |
 | --- | --- | --- | --- | --- |
-| `postgres:16-alpine` | `usr/local/bin/gosu` の `stdlib` | 26件（Critical 1 / High 25） | **受容**。`gosu`はentrypointが起動時にrootからpostgresへ権限降格するためだけに1回`exec`する補助バイナリで、ネットワーク通信を一切行わない。受容した26件は、Go脆弱性DBが影響箇所として挙げる関数がいずれも `gosu` バイナリにリンクされておらず、到達するコードパスが存在しない（2026-10-10、2026-10-28に照合、下記）。CVE IDの一覧は `scripts/scan-container-images.sh` の `RUNTIME_ACCEPTED` を正本とする。 | 2026-08-22（最終追加: 2026-10-28） |
-| `redis:7-alpine` | `/scan/image.tar (alpine 3.21.8)` の `libcrypto3` / `libssl3` | 2件（High 2） | **受容**。`CVE-2026-84782` はDTLSの処理に限定され、Redis 7.4のTCP/TLS通信からは到達しない。パッケージごとに個別登録する。MEDIUMへ再評価された `CVE-2026-75804`（QUIC）の2件は2026-10-10に削除した（下記）。 | 2026-10-02 |
+| `postgres:16-alpine` | `usr/local/bin/gosu` の `stdlib` | 30件（Critical 1 / High 29） | **受容**。`gosu`はentrypointが起動時にrootからpostgresへ権限降格するためだけに1回`exec`する補助バイナリで、ネットワーク通信を一切行わない。受容した30件は、Go脆弱性DBが影響箇所として挙げる関数がいずれも `gosu` バイナリにリンクされておらず、到達するコードパスが存在しない（2026-12-28に gosu 1.20 で全件照合、下記）。CVE IDの一覧は `scripts/scan-container-images.sh` の `RUNTIME_ACCEPTED` を正本とする。 | 2026-08-22（最終追加: 2026-12-28） |
+| `postgres:16-alpine` | `/scan/image.tar (alpine 3.25.1)` の `busybox` / `busybox-binsh` / `ssl_client` | 3件（High 3） | **受容**。`CVE-2026-124747` はBusyBox `wget` のFTP再開処理に限定され、このコンテナで `wget` を呼ぶ処理は無い（下記）。 | 2026-12-28 |
+| `redis:7-alpine` | `/scan/image.tar (alpine 3.22.8)` の `busybox` / `busybox-binsh` / `ssl_client` | 9件（High 9） | **受容**。`CVE-2026-124747`（`wget` のFTP再開）、`CVE-2026-140044`（`httpd` のOpenRCサービス）、`CVE-2026-38754`（`ash` の展開エラー後の処理）の3 CVE。いずれも発火する処理がこのコンテナに無い（下記）。 | 2026-12-28 |
+| `redis:7-alpine` | `/scan/image.tar (alpine 3.22.8)` の `libcrypto3` / `libssl3` | 4件（High 4） | **受容**。`CVE-2026-107494` / `CVE-2026-124709` はOpenSSLのQUIC実装に限定され、Redis 7.4のTCP/TLS通信からは到達しない（下記）。 | 2026-12-28 |
 
-Redisの判断根拠: [OpenSSLの2026-09-29アドバイザリ](https://openssl-library.org/news/secadv/20260929.txt) は、`CVE-2026-84782` をDTLSハンドシェイク再送時の読み取り範囲不正、削除済みの `CVE-2026-75804` をQUICの接続単位フロー制御不足としている。[Redis 7.4.11のTLS実装](https://github.com/redis/redis/blob/7.4.11/src/tls.c) は `SSLv23_method()` による通常のTLSを使用し、DTLS/QUICのコンテキストを作成しない。このComposeの起動引数は `redis-server --appendonly yes`、接続先は `redis:6379` で、TLSも有効化していない。本番ではホストへRedisポートを公開しない。
+2026-12-28: 2026-11-06以降のnightlyで `runtime` が失敗し続けていたため、上流で更新された両イメージを採用した。検出の大半は、固定していた旧イメージのOSパッケージに修正版が出たことによる。
+
+| 対象 | 旧 → 新 | 未受容の検出（旧 → 新） |
+| --- | --- | --- |
+| `postgres:16-alpine` | PostgreSQL 16.15 → 16.16、Alpine 3.24.2 → 3.25.1、gosu 1.19 → 1.20 | 48件 → 7件 |
+| `redis:7-alpine` | Redis 7.4.11 → 7.4.12、Alpine 3.21.8 → 3.22.8 | 6件 → 13件 |
+
+- Redisの検出が増えても、旧イメージの方が安全だったわけではない。Alpine 3.21は2026-11-01にサポートを終え、3.22で修正済みの `CVE-2026-38754` / `CVE-2026-124747` の修正版が出ていない。修正版の無い検出は `--ignore-unfixed` でゲートに出ないため、件数が少なく見えていた。検出が3件で済む `redis:7-alpine3.21` も同じ理由で採用しない。
+- `postgres:16-alpine3.24` は再ビルド日が新しいが、BusyBoxの検出が3 CVE残る。ヘルスチェック（`CMD-SHELL`）で動く `ash` の `CVE-2026-38754` が未修正のため、修正済みの3.25.1を採用した。
+- 残った検出はAlpineに修正版パッケージがあるが、それを含む上流イメージがまだ無い。受容は以下のとおり到達しないことを確認したものに限り、`drift` がimageの変更を報告したら更新手順で採用して削除する。
+- Redisの `CVE-2026-84782` は修正済みで検出されなくなったため、受容2件を削除した。
+
+判断根拠（2026-12-28、いずれも採用したlinux/amd64 imageで確認）:
+
+- `gosu`: digest更新で1.19から1.20へ変わったため、見直し条件に従い全30件を照合し直した。取り出したバイナリ（実行せず、SHA-256 `b1892636c281590f34bc63c1118f058cd9de66c4ea463772e3909672d8b302ac`、`go1.24.6`）の `.gopclntab` にある関数名と、[Go脆弱性DB](https://pkg.go.dev/vuln/) が挙げる影響シンボルを比べ、リンクされているものは無かった。新規の4件は `CVE-2026-97044`（`net/http`）、`CVE-2026-97048`（`mime/multipart`、`net/http`、`net/http/httputil`）、`CVE-2026-97049`（`mime/multipart`）、`CVE-2026-97053`（`net/http`）で、`net`、`crypto`、`mime` のパッケージと `os.Root` 系の関数は引き続き無い。
+- `CVE-2026-124747`: 悪意あるFTPサーバーから `wget` でダウンロードを再開したときのバッファあふれ。entrypoint、ヘルスチェック（`pg_isready` / `redis-cli ping`）、`scripts/` のいずれも、コンテナ内で `wget` を呼ばない。
+- `CVE-2026-140044`: `busybox-extras-openrc` の `httpd` サービスがルートディレクトリを公開する問題。Redisイメージには `busybox-extras` もOpenRCも無く、BusyBoxに `httpd` アプレットも含まれない。
+- `CVE-2026-38754`: `ash` が展開エラーを捕まえて実行を続けたとき、古いフィールド分割位置を使って範囲外を読む問題（[修正パッチ](https://git.alpinelinux.org/aports/plain/main/busybox/0035-ash-fix-out-of-bounds-read-in-ifsbreakup.patch?h=3.22-stable)）。Redisイメージで `ash` が動くのは起動時の `docker-entrypoint.sh` だけである。同スクリプトは `set -e` で、`${var?}`・ヒアドキュメント・リダイレクトを使わないため、展開エラーから復帰する経路が無い。入力も `compose.yaml` の固定引数だけで、ヘルスチェックはシェルを通さない。
+- `CVE-2026-107494` / `CVE-2026-124709`: いずれもQUICスタックのメモリ消費（[2026-11-24](https://openssl-library.org/news/secadv/20261124.txt) / [2026-11-17](https://openssl-library.org/news/secadv/20261117.txt) のアドバイザリ）。`redis-server` が参照するOpenSSLのメソッドは `TLS_method` だけで、QUICのAPIは参照していない。本構成ではTLS自体も有効化していない。
+
+旧イメージで作ったVolumeを新イメージで開き、下記2件のGINインデックスを使う検索とRedisのAOFの読み込みが成功することを確認した。[PostgreSQL 16.16のリリースノート](https://www.postgresql.org/docs/release/16.16/) はdump/restoreを不要としている。ただし、過去の版のVACUUMなどでGINインデックスが壊れている可能性があり、疑われる場合はREINDEXを勧めている。全マイグレーションとHangfireのスキーマを適用したDBのカタログで確認したGINインデックスは次の2件で、本番反映後にそれぞれ1回再構築しておけば確実である。`CONCURRENTLY` はトランザクション内で実行できないため、2文を1つの `psql -c` にまとめず、1文ずつ実行する。
+
+```sql
+REINDEX INDEX CONCURRENTLY ix_keywords_normalized_text_trgm;
+REINDEX INDEX CONCURRENTLY ix_content_search_results_title_description_fts;
+```
+
+`ix_content_search_results_title_description_fts` はマイグレーションのSQLで直接作成しており、EF Coreのモデル定義には現れない。同リリースノートは長さ指定の無い `bpchar` 列のbtreeインデックスもREINDEXの対象に挙げているが、本スキーマの該当型は `char(7)` の `year_month` だけで、対象外である。
+
+Redisの判断根拠（2026-10-02時点。`CVE-2026-84782` の受容は2026-12-28に削除済み）: [OpenSSLの2026-09-29アドバイザリ](https://openssl-library.org/news/secadv/20260929.txt) は、`CVE-2026-84782` をDTLSハンドシェイク再送時の読み取り範囲不正、削除済みの `CVE-2026-75804` をQUICの接続単位フロー制御不足としている。[Redis 7.4.11のTLS実装](https://github.com/redis/redis/blob/7.4.11/src/tls.c) は `SSLv23_method()` による通常のTLSを使用し、DTLS/QUICのコンテキストを作成しない。このComposeの起動引数は `redis-server --appendonly yes`、接続先は `redis:6379` で、TLSも有効化していない。本番ではホストへRedisポートを公開しない。
 
 2026-10-02の実測では、固定中と上流タグのlinux/amd64 manifestは同一で、どちらもRedis 7.4.11 / OpenSSL `3.3.7-r1` / Alpine 3.21.8だった。indexだけを更新しても解消しないためdigestは据え置く。上流の修正イメージ採用時にRedisの受容を削除する。受容はこのimage/CVE/target/packageだけに限定され、新しいCVEや別パッケージ、別Alpineバージョンへは適用しない。
 
@@ -239,6 +271,7 @@ Redisの判断根拠: [OpenSSLの2026-09-29アドバイザリ](https://openssl-l
 - 新しいCVEが検出された場合。**自動的には除外されない**ため、CIが失敗して個別判断を促す。特に`os/exec`、ファイルシステム、引数処理など`gosu`から到達し得る領域の脆弱性は受容しない。
 - `uuid-ossp` 拡張を作成した場合。`libuuid` の受容は「読み込まれるELFが無い」ことに依存しており、拡張を作った時点で前提が消える。
 - postgres をホストへ公開した場合、またはPostgreSQLがQUICを使うようになった場合。
+- コンテナ内で `wget` / `httpd` を使う処理を追加した場合、またはRedisのentrypoint・ヘルスチェックを変更し、`ash` で実行する処理が増えた場合（BusyBoxの受容）。
 - OSパッケージの受容は `Target` にAlpineのバージョンを含む（`/scan/image.tar (alpine 3.24.1)`）。digest更新でベースイメージが上がると一致しなくなり、受容は失敗として列挙され、検出が残っていれば未受容として改めてゲートされる。判断を持ち越さないための性質であり、意図した挙動である。
 
 #### digestの固定
