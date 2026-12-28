@@ -2467,6 +2467,18 @@ GitHub Issue: [#173](https://github.com/Cat5Dog2/seo-intelligence-platform/issue
 - WebからAPIへの`http://localhost:5251`は変えていない。ホストで動かすAPIは`localhost`の`::1`と`127.0.0.1`の両方で待ち受けるためである。
 - 測定ログは`artifacts/local-loopback/`に保存した（Git管理対象外）。
 
+### ISSUE-FIX-006 Ubuntu 26.04でバックアップの出力先を同時に確保できる問題を直す
+
+参照ドキュメント: `docs/test_plan.md`, `docs/docker_deployment.md`
+
+CIのランナーが `ubuntu-26.04` へ変わってから、`verify-backup-production.sh` の競合ケースが日によって失敗していた。`backup-production.sh` は、既存ディレクトリへの `mkdir` が必ず失敗する前提で出力先を排他していた。26.04の `mkdir`（uutils 0.10.0）は、存在確認と `mkdir(2)` の間に他のプロセスが同じディレクトリを作ると、`EEXIST` を受け取っても終了コード0を返す。本番ロック（`flock`）は正常に機能しており、破れていたのはロックを迂回した場合の2つ目の防御である。
+
+- [x] `ubuntu:26.04` で再現し、原因を確認する（`mkdir` 単体の競合4000回のうち両方成功が2836回。同じ環境のGNU版 `gnumkdir` と `ubuntu:24.04` は0回）。
+- [x] `mkdir` の後、最初の成果物 `postgres.dump` をbashのnoclobber（`O_CREAT|O_EXCL`）で作成し、作成できた1つだけが続行する。バックアップに含まれるファイルは変わらない。
+- [x] 競合に負けても成功を返す `mkdir` を再現した回帰テストを追加する（修正前は必ず失敗する）。既存の競合ケースは、どちらも成功しなかった場合も失敗にする。
+- [x] `ubuntu:26.04` コンテナで `verify-backup-production.sh` を繰り返し、毎回成功する（修正前11回中0回、修正後11回中11回）。スクリプト同士の競合は、修正前が597組中282組で両方成功、修正後は602組すべてで片方だけが成功した。
+- [ ] GitHub Actionsの `ubuntu-26.04` ランナーで `build-test-smoke` が成功する。
+
 ## Phase 4
 
 ### ISSUE-P4-001 エンタープライズ拡張を設計する

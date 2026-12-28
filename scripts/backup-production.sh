@@ -89,8 +89,15 @@ fi
 # `mkdir -p` on the parent, plain `mkdir` on the leaf: the leaf has to fail if it already exists.
 # A test-then-create would let two deployments started in the same second both pass the test and
 # then write over each other's artifacts.
+#
+# The exit status of mkdir is not enough to decide who owns the directory. The mkdir on Ubuntu 26.04
+# (uutils) exits 0 when another process creates the directory between its own existence check and its
+# mkdir(2), so two racing runs can both be told they created it. The first artifact is therefore
+# created here under noclobber: bash opens it with O_CREAT|O_EXCL, which the kernel grants to exactly
+# one process whichever mkdir is installed. The dump below then fills the file this run created.
 mkdir -p "$(dirname "$output_dir")"
-if ! mkdir "$output_dir" 2>/dev/null; then
+if ! mkdir "$output_dir" 2>/dev/null \
+  || ! (set -o noclobber; : > "$output_dir/postgres.dump") 2>/dev/null; then
   echo "ERROR: $output_dir already exists or could not be created." >&2
   echo "       Backups are never written over an existing directory." >&2
   exit 1

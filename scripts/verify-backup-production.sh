@@ -367,7 +367,7 @@ printf 'cannot connect to the Docker daemon' > "$state/running"
 expect_refusal "a failure to determine which services are running"   "could not determine which services are running" "$state" "$repo_root/$work/out-ps-fails"
 
 # Two deployments started in the same second resolve to the same directory name. A test-then-create
-# would let both through; an exclusive mkdir lets exactly one win.
+# would let both through; an exclusive claim lets exactly one win.
 state="$(new_state concurrent)"
 shared_output="$repo_root/$work/out-concurrent"
 run_backup "$state" "$shared_output" > "$work/concurrent-a" 2>&1 & a=$!
@@ -385,19 +385,19 @@ else
   loser="$work/concurrent-a"
   [[ "$status_a" -eq 0 ]] && loser="$work/concurrent-b"
   # Two defences, and which fires depends on the environment: with a real flock the lock stops the
-  # loser first, with the stub it reaches the exclusive mkdir. Either is a refusal; the mkdir is
+  # loser first, with the stub it reaches the exclusive claim. Either is a refusal; the claim is
   # isolated on its own below.
   if grep -qF "another operation is already working on" "$loser"; then
     echo "ok: only one of two concurrent backups runs; the other is refused by the lock."
   elif grep -qF "already exists or could not be created" "$loser"; then
     echo "ok: only one of two concurrent backups claims the output directory."
   else
-    echo "FAIL: the losing concurrent backup was refused, but not by the lock or the mkdir." >&2
+    echo "FAIL: the losing concurrent backup was refused, but not by the lock or the claim." >&2
     sed 's/^/      /' "$loser" >&2
     failures=$((failures + 1))
   fi
 
-# The exclusive mkdir on its own, with the lock taken out of the picture by giving each run its own
+# The exclusive claim on its own, with the lock taken out of the picture by giving each run its own
 # lock file. It is the second line of defence: if the lock is ever bypassed, two runs must still
 # not write over each other's artifacts.
 state_c="$(new_state mkdir-race)"
@@ -410,17 +410,50 @@ wait "$d" && status_d=0 || status_d=$?
 if [[ "$status_c" -eq 0 && "$status_d" -eq 0 ]]; then
   echo "FAIL: two backups holding different locks both claimed the same output directory." >&2
   failures=$((failures + 1))
+elif [[ "$status_c" -ne 0 && "$status_d" -ne 0 ]]; then
+  echo "FAIL: neither of two backups holding different locks claimed the output directory." >&2
+  sed 's/^/      /' "$work/mkdir-a" "$work/mkdir-b" >&2
+  failures=$((failures + 1))
 else
   mkdir_loser="$work/mkdir-a"
   [[ "$status_c" -eq 0 ]] && mkdir_loser="$work/mkdir-b"
   if ! grep -qF "already exists or could not be created" "$mkdir_loser"; then
-    echo "FAIL: the losing backup did not fail on the exclusive mkdir." >&2
+    echo "FAIL: the losing backup did not fail on the exclusive claim." >&2
     sed 's/^/      /' "$mkdir_loser" >&2
     failures=$((failures + 1))
   else
-    echo "ok: the exclusive mkdir refuses a second backup even without the lock."
+    echo "ok: the exclusive claim refuses a second backup even without the lock."
   fi
 fi
+fi
+
+# The race above only reaches the interesting schedule some of the time. This is the same schedule
+# made deterministic: the mkdir on Ubuntu 26.04 (uutils) reports success when another process creates
+# the directory between its existence check and its mkdir(2), so the loser is told it created a
+# directory that already holds the winner's backup. Nothing but the exclusive claim refuses it.
+state="$(new_state lying-mkdir)"
+claimed_output="$repo_root/$work/out-lying-mkdir"
+mkdir "$claimed_output"
+printf 'the winner of the race' > "$claimed_output/postgres.dump"
+mkdir -p "$work/lying-bin"
+cat > "$work/lying-bin/mkdir" <<'STUB'
+#!/usr/bin/env bash
+"$REAL_MKDIR" "$@" 2> /dev/null || [[ -d "${!#}" ]]
+STUB
+chmod +x "$work/lying-bin/mkdir"
+if lying_out="$(REAL_MKDIR="$(command -v mkdir)" PATH="$repo_root/$work/lying-bin:$PATH" \
+    run_backup "$state" "$claimed_output")"; then
+  echo "FAIL: a backup claimed a directory that mkdir wrongly reported as newly created." >&2
+  failures=$((failures + 1))
+elif ! grep -qF "already exists or could not be created" <<< "$lying_out"; then
+  echo "FAIL: a mkdir that wrongly reports success was refused, but not by the exclusive claim." >&2
+  sed 's/^/      /' <<< "$lying_out" >&2
+  failures=$((failures + 1))
+elif [[ "$(cat "$claimed_output/postgres.dump")" != "the winner of the race" ]]; then
+  echo "FAIL: the refused backup wrote over the winner's dump." >&2
+  failures=$((failures + 1))
+else
+  echo "ok: a mkdir that wrongly reports success does not let a second backup claim the directory."
 fi
 
 # The dump holds the whole database and the key archive holds unencrypted Data Protection keys.
